@@ -34,7 +34,7 @@ fn int main(String[] args) {
     }
 
     if (cli.version) {
-        io::printn("Version 0.1.0");
+        io::printfn("%s 0.1.0", args[0].file_tbasename().tsplit(".")[0] ?? "bf_c3");
         return 0;
     }
 
@@ -48,7 +48,7 @@ fn int main(String[] args) {
     } else {
         io::print("> ");
         code = @catch_map(io::readline(mem); e) {
-			// EOF, exit
+            // EOF, exit
             return 0;
         };
     }
@@ -59,12 +59,13 @@ fn int main(String[] args) {
     defer (void)stdout.close();
 
     do {
-        run(code, &stdout);
+        int ret = run(code, &stdout);
+        if (ret != 0) return ret;
         free(code);
         if (cli.repl) {
             io::print("> ");
             code = @catch_map(io::readline(mem); e) {
-				// EOF
+                // EOF
                 return 0;
             };
         }
