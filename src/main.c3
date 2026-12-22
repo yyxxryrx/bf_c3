@@ -1,111 +1,74 @@
+module bf_c3;
+
 import std;
+import clip;
 
 const sz BUFFER_SIZE = 30_000;
 char[BUFFER_SIZE] buf;
+sz ptr               = BUFFER_SIZE / 2;
 
-fn String File.read_to_end(&self, Allocator allocator) {
-    DString str = dstring::new(allocator);
-    defer str.free();
-    while (true) {
-        // return char or EOF only
-        char? c = self.read_byte();
-        if (catch c) break;
-        str.append_char(c);
-    }
-    return str.copy_str(allocator);
+struct Cli {
+    bool repl @Short('r') @Flag @Desc("Start an interactive Read-Eval-Print Loop (REPL)");
+    bool help @Short('h') @Flag @Desc("Show help");
+    bool version @Short('V') @Flag @Desc("Show version");
 }
 
 fn int main(String[] args) {
-    String code;
-    if (args.len <= 1) {
-        code = io::stdin().read_to_end(mem);
-    } else {
-        File? file = file::open(args[1], "r");
-        if (catch e = file) {
-            io::eprintfn("err: %s", e);
-            return 1;
-        }
-        code = file.read_to_end(mem);
-        (void)file.close();
-    }
-    defer free(code);
+    Command command = clip::gen_command(mem, "", Cli);
+    defer command.free();
 
-    char[4 * mem::KB] stdout_buf @noinit;
+    ParseResult res = @catch_map(command.parse(mem, args); e) {
+        io::eprintfn("err: %s", e);
+        return 1;
+    };
+
+    Cli cli = res.bind(Cli);
+
+    if (cli.help) {
+        @pool() {
+            io::printfn("Usage: %s [OPTIONS] [FILE]", args[0].to_tpath().basename() ?? "bf_c3");
+            io::printn();
+            command.print_options();
+        };
+        return 0;
+    }
+
+    if (cli.version) {
+        io::printn("Version 0.1.0");
+        return 0;
+    }
+
+    String code;
+
+    if (!cli.repl) {
+        code = @catch_map(get_code(res.ext.is_empty() ? maybe::EMPTY : maybe::value(res.ext[0])); err) {
+            io::printfn("err: %s", err);
+            return 1;
+        };
+    } else {
+        io::print("> ");
+        code = @catch_map(io::readline(mem); e) {
+			// EOF, exit
+            return 0;
+        };
+    }
+
+    char[4* mem::KB] stdout_buf @noinit;
     WriteBuffer stdout;
     stdout.init(io::stdout(), &stdout_buf);
     defer (void)stdout.close();
 
-    HashMap{sz, sz} map;
-    map.init(mem);
-    defer map.free();
-
-    sz ptr = BUFFER_SIZE / 2;
-    sz idx;
-
-    while LOOP: (idx < code.len) {
-        if (ptr >= BUFFER_SIZE || ptr < 0) {
-            io::eprintn("Index out of the bound");
-            return 2;
+    do {
+        run(code, &stdout);
+        free(code);
+        if (cli.repl) {
+            io::print("> ");
+            code = @catch_map(io::readline(mem); e) {
+				// EOF
+                return 0;
+            };
         }
-        switch (code[idx]) {
-            case '+':
-                buf[ptr]++;
-            case '-':
-                buf[ptr]--;
-            case '>':
-                ptr++;
-            case '<':
-                ptr--;
-            case '.':
-                (void)stdout.write_byte(buf[ptr]);
-            case ',':
-                buf[ptr] = io::stdin().read_byte() ?? 0;
-            case '[':
-                if (buf[ptr] == 0) {
-                    if (try v = map[idx]) {
-                        idx = v;
-                        continue LOOP;
-                    }
-                    sz old_idx = idx;
-                    int depth  = 0;
-                    idx++;
-                    for (; idx < code.len; idx++) {
-                        if (depth == 0 && code[idx] == ']') {
-                            map[old_idx] = idx;
-                            map[idx] = old_idx;
-                            continue LOOP;
-                        }
-                        if (code[idx] == '[') depth++;
-                        if (code[idx] == ']') depth--;
-                    }
-                    io::eprintn("left bracket not match");
-                    return 1;
-                }
-            case ']':
-                if (buf[ptr] != 0) {
-                    if (try v = map[idx]) {
-                        idx = v;
-                        continue LOOP;
-                    }
-                    int depth  = 0;
-                    sz old_idx = idx;
-                    idx--;
-                    for (; idx >= 0; idx--) {
-                        if (depth == 0 && code[idx] == '[') {
-                            map[old_idx] = idx;
-                            map[idx] = old_idx;
-                            continue LOOP;
-                        }
-                        if (code[idx] == ']') depth++;
-                        if (code[idx] == '[') depth--;
-                    }
-                    io::eprintn("right bracket not match");
-                    return 1;
-                }
-        }
-        idx++;
-    }
-    (void)stdout.flush();
-    io::printn();
+    } while (cli.repl);
+
     return 0;
 }
