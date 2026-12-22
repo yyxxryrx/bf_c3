@@ -41,7 +41,7 @@ fn int main(String[] args) {
     String code;
 
     if (!cli.repl) {
-        code = @catch_map(get_code(res.ext.is_empty() ? maybe::EMPTY : maybe::value(res.ext[0])); err) {
+        code = @catch_map(get_code(mem, res.ext.is_empty() ? maybe::EMPTY : maybe::value(res.ext[0])); err) {
             io::printfn("err: %s", err);
             return 1;
         };

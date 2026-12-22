@@ -14,14 +14,14 @@ fn String File.read_to_end(&self, Allocator allocator) {
     return str.copy_str(allocator);
 }
 
-fn String? get_code(Maybe{String} file_path) {
+fn String? get_code(Allocator allocator, Maybe{String} file_path) {
     String code;
     if (try path = file_path.get()) {
         File file = file::open(path, "r")!;
-        code = file.read_to_end(mem);
+        code = file.read_to_end(allocator);
         (void)file.close();
     } else {
-        code = io::stdin().read_to_end(mem);
+        code = io::stdin().read_to_end(allocator);
     }
     return code;
 }
